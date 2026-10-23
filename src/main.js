@@ -1,11 +1,12 @@
 import './style.css';
 import { registerSW } from 'virtual:pwa-register';
-import { SHAPES, TEMPLATES, PALETTE, MIN_SIZE, MAX_THICKNESS, MIN_THICKNESS } from './config.js';
+import { SHAPES, TEMPLATES, MIN_SIZE, MAX_THICKNESS, MIN_THICKNESS, SNAP_DEG } from './config.js';
+import { getPalette, getPlateColor } from './colors.js';
 import { initGeometry, shapeSvgPath } from './geometry.js';
 import {
   state, onChange, emit, checkpoint, undo, redo, canUndo, canRedo, selectedItems,
   addShape, addTemplate, addText, setText, removeSelected, duplicateSelected, toggleHole,
-  setColor, groupSelected, newDocument, loadDocument, setThickness, carveSelected, minSizeFor, isThicknessLocked, groupableSelection,
+  setColor, groupSelected, newDocument, loadDocument, setThickness, carveSelected, minSizeFor, isThicknessLocked, isSizeLocked, groupableSelection, fixedColorOf,
 } from './state.js';
 import { createViewer, normAngle } from './viewer.js';
 import { saveProject, readProject } from './io.js';
@@ -91,7 +92,8 @@ async function start() {
   );
 
   // 先生用: 保存先の設定 (右下の隅。長押しで開く)
-  $('#main').append(longPressButton(() => openSettingsDialog(toast)));
+  // 色の設定を変えたら、置いてある図形と色のボタンを新しい色で表示しなおす
+  $('#main').append(longPressButton(() => openSettingsDialog(toast, () => { propsKey = ''; emit(); })));
 
   // ---------- 図形パネル ----------
   const side = $('#shapes');
@@ -132,7 +134,11 @@ async function start() {
     setTimeout(() => { const i = $('#props .text input'); i?.focus(); i?.select(); }, 30);
   });
   shapeGrid.append(textBtn);
-  side.append(title('plate', 'どだい'), tplGrid, title('group', 'かたち'), shapeGrid, title('strap', 'ストラップ'), strapGrid);
+  // ストラップホールの段の見出しは、絵ではなく文字で示す
+  const strapTitle = document.createElement('div');
+  strapTitle.className = 'shape-title text';
+  strapTitle.textContent = 'ストラップホール';
+  side.append(title('plate', 'どだい'), tplGrid, title('group', 'かたち'), shapeGrid, strapTitle, strapGrid);
 
   // ---------- ファイル読み込み ----------
   $('#fileInput').addEventListener('change', async (e) => {
@@ -207,9 +213,9 @@ async function start() {
     // 色 + 穴
     const colors = document.createElement('div');
     colors.className = 'colors';
-    // 色が固定の図形 (ストラップホール) だけを選んでいるときは、色のボタンは出さない
-    const fixedColorOnly = sel.every((i) => i.type === 'shape' && SHAPES.find((d) => d.id === i.shape)?.color);
-    if (!fixedColorOnly) PALETTE.forEach((c, idx) => {
+    // 色が決まっている図形 (ストラップホール・どだい) だけを選んでいるときは、色のボタンは出さない
+    const fixedColorOnly = sel.every((i) => fixedColorOf(i));
+    if (!fixedColorOnly) getPalette().forEach((c, idx) => {
       const b = document.createElement('button');
       b.className = 'swatch';
       b.style.background = c.hex;
@@ -266,7 +272,8 @@ async function start() {
         inputs.text = inp;
         props.append(f);
       }
-      props.append(
+      // どだい (と それを含むグループ) は大きさを変えられないので、よこ・たての欄は出さない
+      if (!isSizeLocked(it)) props.append(
         numField('width', 'よこ', 'w', 'mm', { min: minSizeFor(it)[0], apply: (i, v) => { i.w = Math.max(minSizeFor(i)[0], v); } }),
         numField('depth', 'たて', 'd', 'mm', { min: minSizeFor(it)[1], apply: (i, v) => { i.d = Math.max(minSizeFor(i)[1], v); } }),
       );
@@ -279,7 +286,7 @@ async function start() {
           if (setThickness(i, v)) toast(want < itemThickness(i) ? 'これより うすく できないよ' : 'これより あつく できないよ');
         },
       }));
-      props.append(numField('rotate', 'かくど', 'rot', '°', { step: 15, apply: (i, v) => { i.rot = normAngle(v); } }));
+      props.append(numField('rotate', 'かくど', 'rot', '°', { step: SNAP_DEG, apply: (i, v) => { i.rot = normAngle(v); } }));
     }
     refreshValues();
   }

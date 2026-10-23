@@ -13,9 +13,10 @@
 // ============================================================
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { PLATE_SIZE, PALETTE, SHAPES, MIN_SIZE, SNAP_MM, SNAP_DEG } from './config.js';
+import { PLATE_SIZE, SHAPES, MIN_SIZE, SNAP_MM, SNAP_DEG } from './config.js';
+import { getPalette } from './colors.js';
 import { baseManifold, baseSize, toMesh, itemThickness, isSizeDependent } from './geometry.js';
-import { state, emit, checkpoint, selectedItems, select, setThickness, minSizeFor, isThicknessLocked } from './state.js';
+import { state, emit, checkpoint, selectedItems, select, setThickness, minSizeFor, isThicknessLocked, isSizeLocked, fixedColorOf } from './state.js';
 
 const DEG = Math.PI / 180;
 const HALF = PLATE_SIZE / 2;
@@ -115,9 +116,9 @@ export function createViewer(container) {
       m.opacity = 0.45;
       m.depthWrite = false;
     } else {
-      // 色が固定の図形 (ストラップホール) はその色、ほかはパレットの色
-      const fixed = it.type === 'shape' ? SHAPES.find((d) => d.id === it.shape)?.color : null;
-      m.color.set(fixed ?? PALETTE[it.color % PALETTE.length].hex);
+      // 色が決まっている図形 (ストラップホール・どだい) はその色、ほかは 選べる色 (設定画面で決めた4色)
+      const pal = getPalette();
+      m.color.set(fixedColorOf(it) ?? pal[(it.color ?? 0) % pal.length].hex);
       m.transparent = false;
       m.opacity = 1;
       m.depthWrite = true;
@@ -254,9 +255,11 @@ export function createViewer(container) {
     handleRoot.rotation.set(0, 0, it.rot * DEG);
     const hw = it.w / 2, hd = it.d / 2;
     setOutline(hw, hd, 0.05);
+    const sizeLocked = isSizeLocked(it);
     for (const h of handles) {
-      h.visible = true;
       const u = h.userData;
+      // どだいは大きさを変えられないので、大きさハンドルを出さない
+      h.visible = !(u.kind === 'scale' && sizeLocked);
       if (u.kind === 'scale') h.position.set(u.sx * hw, u.sy * hd, 0.05);
     }
     scaleHandles();
@@ -427,6 +430,7 @@ export function createViewer(container) {
     const it = selectedItems()[0];
     if (!it) return;
     const u = h.userData;
+    if ((u.kind === 'scale' && isSizeLocked(it)) || (u.kind === 'thick' && isThicknessLocked(it))) return;
     el.setPointerCapture(e.pointerId);
     checkpoint();
     const base = { it, x: it.x, y: it.y, w: it.w, d: it.d, rot: it.rot, t: itemThickness(it) };

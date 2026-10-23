@@ -1,7 +1,8 @@
 // ============================================================
 // 作品データと 元に戻す / やり直し
 // ============================================================
-import { SHAPES, TEMPLATES, PALETTE, TEXT_DEFAULT, MIN_THICKNESS, MAX_THICKNESS, MIN_SIZE } from './config.js';
+import { SHAPES, TEMPLATES, PALETTE_SIZE, TEXT_DEFAULT, MIN_THICKNESS, MAX_THICKNESS, MIN_SIZE } from './config.js';
+import { getPlateColor } from './colors.js';
 import { textNaturalSize, combine, groupHeight, itemThickness, thinnestSolid, computeCarve } from './geometry.js';
 
 let nextId = 1;
@@ -68,7 +69,7 @@ export function addShape(shapeId, size) {
   const [w, d, h] = size ?? def.size;
   const [x, y] = size ? [0, 0] : placeOffset();
   checkpoint();
-  const item = { id: newId(), type: 'shape', shape: shapeId, x, y, rot: 0, w, d, h, hole: false, color: colorCursor++ % PALETTE.length };
+  const item = { id: newId(), type: 'shape', shape: shapeId, x, y, rot: 0, w, d, h, hole: false, color: colorCursor++ % PALETTE_SIZE };
   state.items.push(item);
   state.selected = [item.id];
   emit();
@@ -85,7 +86,7 @@ export function addText(text = TEXT_DEFAULT) {
   const [w, d] = textNaturalSize(text);
   const [x, y] = placeOffset();
   checkpoint();
-  const item = { id: newId(), type: 'text', text, x, y, rot: 0, w, d, h: 3, hole: false, color: colorCursor++ % PALETTE.length };
+  const item = { id: newId(), type: 'text', text, x, y, rot: 0, w, d, h: 3, hole: false, color: colorCursor++ % PALETTE_SIZE };
   state.items.push(item);
   state.selected = [item.id];
   emit();
@@ -170,12 +171,25 @@ export function carveSelected() {
 }
 
 export function setColor(idx) {
-  const sel = selectedItems();
+  // 色が決まっている図形 (ストラップホール・どだい) の色は変えない
+  const sel = selectedItems().filter((i) => !fixedColorOf(i));
   if (!sel.length) return;
   checkpoint();
   sel.forEach((i) => { i.color = idx; i.hole = false; });
   emit();
 }
+
+/**
+ * 色が決まっている図形なら、その色 (子どもは変えられない)。
+ * ストラップホール = こいグレー、どだい (と どだいを含むグループ) = 設定画面で決めたプレートの色
+ */
+export function fixedColorOf(item) {
+  if (item.type === 'group') return item.children.some(isTemplate) ? getPlateColor() : null;
+  if (isTemplate(item)) return getPlateColor();
+  return defOf(item)?.color ?? null;
+}
+
+const isTemplate = (item) => item.type === 'shape' && TEMPLATES.some((t) => t.id === item.shape);
 
 /** グループに入れられない図形か (ストラップホールは後から位置を変えられるよう、グループに入れない) */
 export const isUngroupable = (item) => !!defOf(item)?.noGroup;
@@ -220,7 +234,9 @@ export function thicknessRange(item) {
 
 /** 厚さを変える。範囲外なら範囲内に収め、収めたかどうかを返す */
 /** 図形の定義 (基本図形のみ) */
-const defOf = (item) => (item.type === 'shape' ? SHAPES.find((s) => s.id === item.shape) : null);
+const defOf = (item) => (item.type === 'shape'
+  ? SHAPES.find((s) => s.id === item.shape) ?? TEMPLATES.find((t) => t.id === item.shape)
+  : null);
 
 /**
  * グループの中にあるストラップホールなど「小さくできない図形」について、
@@ -249,7 +265,13 @@ export function minSizeFor(item) {
   return [MIN_SIZE, MIN_SIZE];
 }
 
-/** 厚さを変えられない図形か (ストラップホール、ストラップホールを含むグループ) */
+/** 大きさを変えられない図形か (どだい、どだいを含むグループ) */
+export function isSizeLocked(item) {
+  if (item.type === 'group') return item.children.some(isSizeLocked);
+  return !!defOf(item)?.lockSize;
+}
+
+/** 厚さを変えられない図形か (ストラップホール・どだい、それらを含むグループ) */
 export function isThicknessLocked(item) {
   if (item.type === 'group') return item.children.some(isThicknessLocked);
   return !!defOf(item)?.lockThickness;
@@ -279,9 +301,29 @@ export function newDocument() {
 
 export function loadDocument(items) {
   checkpoint();
-  state.items = items;
+  state.items = items.map(fitToRules);
   state.selected = [];
   emit();
+}
+
+/**
+ * 前の決まりで作った作品を、今の決まりに合わせる
+ * - 色: 選べる色の数より後ろの色 (8色だったころの 5〜8番目など) は、前から順に置きかえる
+ * - 厚さ: 上限より厚いものは上限にそろえる
+ */
+function fitToRules(item) {
+  const fixColor = (i) => {
+    if (Number.isInteger(i.color)) i.color = ((i.color % PALETTE_SIZE) + PALETTE_SIZE) % PALETTE_SIZE;
+    i.children?.forEach(fixColor);
+  };
+  fixColor(item);
+  if (item.type === 'group') {
+    const h = groupHeight(item) * (item.sz ?? 1);
+    if (h > MAX_THICKNESS) item.sz = MAX_THICKNESS / groupHeight(item);
+  } else if (item.h > MAX_THICKNESS) {
+    item.h = MAX_THICKNESS;
+  }
+  return item;
 }
 
 export function select(ids) {

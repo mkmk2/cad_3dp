@@ -3,6 +3,8 @@
 // ============================================================
 import { ICONS } from './icons.js';
 import { buildStl, makeCode, stlFileName } from './io.js';
+import { COLOR_CHOICES, PALETTE_SIZE } from './config.js';
+import { getPalette, getPlateColor, setColors } from './colors.js';
 import {
   getDestination, setDestination, describe, sendStl, testUrl, pickFolder, folderSupported,
 } from './destination.js';
@@ -85,7 +87,8 @@ export function openPrintDialog(items, viewer, toast, onlySelected = false) {
 
 // ---------- 保存先の設定 (先生用) ----------
 
-export function openSettingsDialog(toast) {
+/** onColorsChanged: 色の設定を保存したあとに呼ぶ (画面の表示しなおし用) */
+export function openSettingsDialog(toast, onColorsChanged = () => {}) {
   const cur = getDestination();
   let folderHandle = null;
   let folderName = cur.type === 'folder' ? cur.folderName : '';
@@ -105,7 +108,41 @@ export function openSettingsDialog(toast) {
       <span class="folder-name"></span>
     </div>
     <p class="note">端末に保存されるのは、保存先の種類とURL（またはフォルダの参照）だけです。アカウント情報は保存しません。</p>
+    <h2>色（先生用）</h2>
+    <p class="note">プリンターにセットしているフィラメントの色に合わせてください。画面の表示が変わるだけで、プリントの色はフィラメントで決まります。</p>
+    <div class="color-rows"></div>
     <div class="buttons"></div>`;
+  // 色の設定: 子どもが選べる4色 + プレートの色。それぞれ候補の中から選ぶ
+  const picks = [...getPalette().map((c) => c.hex), getPlateColor()];
+  const rowsEl = box.querySelector('.color-rows');
+  const labels = [...Array.from({ length: PALETTE_SIZE }, (_, i) => `えらべる色 ${i + 1}`), 'プレートの色'];
+  labels.forEach((label, r) => {
+    const rowEl = document.createElement('div');
+    rowEl.className = 'color-row' + (r === PALETTE_SIZE ? ' plate' : '');
+    const name = document.createElement('span');
+    name.className = 'color-label';
+    rowEl.append(name);
+    const chips = document.createElement('div');
+    chips.className = 'chips';
+    const update = () => {
+      const hex = picks[r];
+      name.innerHTML = `${label}<small>${COLOR_CHOICES.find((c) => c.hex.toLowerCase() === hex.toLowerCase())?.name ?? hex}</small>`;
+      chips.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.hex.toLowerCase() === hex.toLowerCase()));
+    };
+    COLOR_CHOICES.forEach((c) => {
+      const b = document.createElement('button');
+      b.className = 'chip';
+      b.type = 'button';
+      b.title = c.name;
+      b.dataset.hex = c.hex;
+      b.style.background = c.hex;
+      b.addEventListener('click', () => { picks[r] = c.hex; update(); });
+      chips.append(b);
+    });
+    rowEl.append(chips);
+    rowsEl.append(rowEl);
+    update();
+  });
   const radios = [...box.querySelectorAll('input[name=dest]')];
   const urlInput = box.querySelector('.url');
   const status = box.querySelector('.status');
@@ -155,8 +192,10 @@ export function openSettingsDialog(toast) {
       } else {
         await setDestination({ type: 'download' });
       }
+      setColors(picks.slice(0, PALETTE_SIZE), picks[PALETTE_SIZE]);
+      onColorsChanged();
       close();
-      toast('保存先を設定しました');
+      toast('設定を保存しました');
     }),
   );
 }
@@ -165,7 +204,7 @@ export function openSettingsDialog(toast) {
 export function longPressButton(onOpen, ms = 2000) {
   const b = document.createElement('button');
   b.className = 'corner-gear';
-  b.title = '先生用: 長押しで保存先の設定';
+  b.title = '先生用: 長押しで設定 (保存先・色)';
   b.setAttribute('aria-label', b.title);
   b.innerHTML = ICONS.gear + '<i class="ring"></i>';
   let timer = null;

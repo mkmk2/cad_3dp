@@ -8,14 +8,14 @@ export const PLATE_SIZE = 100;
 
 /** 厚さの制限 (mm, 1mm刻み) */
 export const MIN_THICKNESS = 1;
-export const MAX_THICKNESS = 5;
+export const MAX_THICKNESS = 4;
 
 /** 大きさの最小値 (mm) */
 export const MIN_SIZE = 1;
 
 /** スナップ刻み */
 export const SNAP_MM = 1;
-export const SNAP_DEG = 15;
+export const SNAP_DEG = 5;
 
 /** 文字に使うフォント (public/ 以下のパス) */
 export const FONT_URL = './fonts/MPLUSRounded1c-Bold.ttf';
@@ -23,17 +23,35 @@ export const FONT_URL = './fonts/MPLUSRounded1c-Bold.ttf';
 export const TEXT_DEFAULT_HEIGHT = 10;
 export const TEXT_DEFAULT = 'なまえ';
 
-/** 色パレット (8色) */
-export const PALETTE = [
+/** 子どもが選べる色の数 */
+export const PALETTE_SIZE = 4;
+
+/**
+ * 設定画面で選べる色の候補 (よくあるフィラメントの色)。
+ * 子どもが選べる 4色 と プレートの色 は、この中から先生が選ぶ
+ */
+export const COLOR_CHOICES = [
   { name: 'あか', hex: '#E53935' },
   { name: 'オレンジ', hex: '#FB8C00' },
   { name: 'きいろ', hex: '#FDD835' },
+  { name: 'きみどり', hex: '#9CCC65' },
   { name: 'みどり', hex: '#43A047' },
   { name: 'みずいろ', hex: '#29B6F6' },
   { name: 'あお', hex: '#1E88E5' },
+  { name: 'こん', hex: '#283593' },
   { name: 'むらさき', hex: '#8E24AA' },
   { name: 'ピンク', hex: '#F06292' },
+  { name: 'ちゃいろ', hex: '#795548' },
+  { name: 'ベージュ', hex: '#E8CFA6' },
+  { name: 'きんいろ', hex: '#C9A227' },
+  { name: 'しろ', hex: '#F5F5F5' },
+  { name: 'グレー', hex: '#9E9E9E' },
+  { name: 'くろ', hex: '#262626' },
 ];
+/** 子どもが選べる 4色 の初期値 (あか・きいろ・みどり・あお) */
+export const DEFAULT_PALETTE = ['#E53935', '#FDD835', '#43A047', '#1E88E5'];
+/** プレート (どだい) の色の初期値 (しろ) */
+export const DEFAULT_PLATE_COLOR = '#F5F5F5';
 
 // ------------------------------------------------------------
 // 輪郭を作る補助関数
@@ -93,7 +111,7 @@ function star(points = 5, inner = 0.45) {
  *  lockThickness : true なら厚さを変えられない
  *  noGroup   : true ならグループに入れない (いっしょに選んでも、グループにするときは外す)
  */
-/** ストラップホールの色 (こいグレー。パレットの8色・穴の うすいグレー・プレートの 水色 と区別できる色) */
+/** ストラップホールの色 (こいグレー。穴の うすいグレー・作業プレートの 水色 と区別できる色) */
 export const STRAP_COLOR = '#455A64';
 
 export const SHAPES = [
@@ -106,7 +124,7 @@ export const SHAPES = [
   // ストラップホール: 好きな形の縁に重ねて置くと、ストラップを通す輪になる。
   // 真ん中の穴 (punch: 外径に対する穴の直径の割合) は、重なった他の図形も一緒につきぬける
   // 縁の太さ 1mm: 外径 5mm・穴の直径 3mm。panel: 'strap' で図形パネルの別の段に並べる
-  // color: 色を固定する (8色のパレットと重ならない、こいグレー)。アイコンも同じ色
+  // color: 色を固定する (こいグレー)。アイコンも同じ色
   // ストラップホール専用: 小さくできない (使えなくなる・輪が細すぎて成型できないため)、厚さも変えられない
   { id: 'strap', name: 'ストラップホール', contours: [circle(0.5), circle(0.5 * 3 / 5)], fillRule: 'EvenOdd', size: [5, 5, 2], punch: 3 / 5, panel: 'strap', color: STRAP_COLOR, minSize: [5, 5], lockThickness: true, noGroup: true },
 ];
@@ -125,11 +143,12 @@ export const SHAPE_ROUND_RADIUS = 0.5;
  *            (金具やリングを付けやすいよう、縁の近くにあける)
  */
 const STRAP = { d: 3, margin: 1 };
+// どだい (プレート) は、置いたあとに 大きさ・厚さを変えられない (移動と回転はできる)
 export const TEMPLATES = [
   { id: 'plate-rect', name: 'ながしかくプレート', outline: 'rect', size: [50, 20, 2], corner: 3, hole: { ...STRAP, dir: [-1, 0] } },
-  { id: 'plate-heart', name: 'ハートのプレート', outline: 'heart', size: [30, 30, 2], hole: { ...STRAP, from: [-7, 7], dir: [-1, 1] } },
-  { id: 'plate-square', name: 'しかくプレート', outline: 'rect', size: [25, 25, 2], corner: 3, hole: { ...STRAP, dir: [-1, 1] } },
+  { id: 'plate-heart', name: 'ハートのプレート', outline: 'heart', size: [35, 35, 2], hole: { ...STRAP, from: [-8, 8], dir: [-1, 1] } },
+  { id: 'plate-square', name: 'しかくプレート', outline: 'rect', size: [30, 30, 2], corner: 3, hole: { ...STRAP, dir: [-1, 1] } },
   { id: 'plate-oval', name: 'こばんがたプレート', outline: 'oval', size: [50, 20, 2], hole: { ...STRAP, dir: [-1, 0] } },
-  { id: 'plate-star', name: 'ほしのプレート', outline: 'star', inner: 0.55, size: [30, 30, 2], hole: { ...STRAP, dir: [0, 1] } },
-  { id: 'plate-sakura', name: 'さくらのプレート', outline: 'sakura', size: [30, 30, 2], hole: { ...STRAP, dir: [0, 1] } },
-];
+  { id: 'plate-star', name: 'ほしのプレート', outline: 'star', inner: 0.55, size: [35, 35, 2], hole: { ...STRAP, dir: [0, 1] } },
+  { id: 'plate-sakura', name: 'さくらのプレート', outline: 'sakura', size: [35, 35, 2], hole: { ...STRAP, dir: [0, 1] } },
+].map((t) => ({ ...t, lockSize: true, lockThickness: true }));

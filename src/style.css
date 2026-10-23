@@ -72,6 +72,7 @@ button.icon.danger { color: #c62828; }
   display: flex; align-items: center; justify-content: center; color: #7a8a99;
   border-top: 1px solid var(--line); padding-top: 6px;
 }
+.shape-title.text { font-size: 12px; font-weight: 700; color: #455A64; white-space: nowrap; }
 button.shape {
   width: 54px; height: 54px; border-radius: 12px; border: 2px solid var(--line);
   background: #fff; cursor: pointer; display: flex; align-items: center; justify-content: center; padding: 4px;
@@ -207,4 +208,12 @@ button.shape.strap:hover { border-color: #455A64; }
 .modal.settings .status.ok { color: #2e7d32; }
 .modal.settings .status.ng { color: #c62828; }
 .modal.settings .note { color: #78909c; font-size: 13px; margin: 0; }
+.modal.settings .color-rows { display: flex; flex-direction: column; gap: 8px; }
+.modal.settings .color-row { display: flex; align-items: center; gap: 10px; }
+.modal.settings .color-row.plate { border-top: 1px dashed var(--line); padding-top: 8px; }
+.modal.settings .color-label { width: 96px; flex: none; font-size: 14px; font-weight: 700; line-height: 1.2; }
+.modal.settings .color-label small { display: block; font-weight: 400; color: #546e7a; font-size: 12px; }
+.modal.settings .chips { display: grid; grid-template-columns: repeat(8, 26px); gap: 5px; }
+.modal.settings .chip { width: 26px; height: 26px; border-radius: 50%; border: 1px solid rgba(0,0,0,.25); cursor: pointer; padding: 0; }
+.modal.settings .chip.on { outline: 3px solid var(--blue); outline-offset: 2px; }
 .modal.settings button.big { font-size: 16px; padding: 10px 18px; }

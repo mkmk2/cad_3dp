@@ -54,6 +54,20 @@ button.icon.danger { color: #c62828; }
   display: flex; flex-direction: column; gap: 6px;
 }
 #viewtools button.icon { background: rgba(255,255,255,0.9); box-shadow: 0 1px 3px rgba(0,0,0,.15); }
+/* ほる・もる・あな (左上の視点ボタンの下)。図形のボタンとは形を変え、文字を添える */
+#viewtools .vsep { height: 1px; background: #b0bec5; margin: 4px 6px; }
+button.edit-tool {
+  width: 56px; height: 56px; margin-left: -2px; border-radius: 50%; border: 2px solid #cfd8dc;
+  background: rgba(255,255,255,0.9); color: #90a4ae; opacity: .45;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0;
+  font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; padding: 0;
+  box-shadow: 0 1px 3px rgba(0,0,0,.15); touch-action: manipulation;
+  transition: opacity .15s, color .15s, border-color .15s, background .15s;
+}
+button.edit-tool svg { width: 24px; height: 24px; }
+button.edit-tool.ready { opacity: 1; color: #fff; background: var(--blue); border-color: var(--blue); }
+button.edit-tool.ready:hover { filter: brightness(1.1); }
+button.edit-tool:active { transform: scale(0.94); }
 #warning {
   position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
   display: flex; align-items: center; gap: 6px;
@@ -99,14 +113,6 @@ button.shape.strap:hover { border-color: #455A64; }
   box-shadow: 0 0 0 1px var(--line); cursor: pointer; padding: 0; touch-action: manipulation;
 }
 .swatch.on { box-shadow: 0 0 0 3px var(--text); }
-.swatch.carve {
-  background: #ffe0b2; display: flex; align-items: center; justify-content: center; color: #e65100;
-}
-.swatch.carve svg { width: 24px; height: 24px; }
-.swatch.hole {
-  background: repeating-linear-gradient(45deg, #b0bec5 0 5px, #eceff1 5px 10px);
-  display: flex; align-items: center; justify-content: center; color: #455a64;
-}
 .field { display: flex; align-items: center; gap: 4px; color: var(--blue); }
 .field input[type=number] {
   width: 64px; height: 40px; font-size: 18px; text-align: center;

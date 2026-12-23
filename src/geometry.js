@@ -274,7 +274,8 @@ function baseCS(item) {
 export const CARVE_DEPTH = 1;
 
 // ---------- 「ほる」の記録 ----------
-// 「ほる」を押すと、ほる図形そのものは消え、その形が下にある図形の item.carves に記録される。
+// 「ほる」「あな」を押すと、選んだ図形そのものは消え、その形が下にある図形の item.carves に記録される
+// (あな は through: true。底までつきぬける)。
 // 記録は図形ごとの「単位の座標」(幅1×奥行1、中心原点、回転前) の輪郭なので、
 // あとで図形を動かす・回す・大きさを変えても、くぼみは一緒についてくる。
 
@@ -287,6 +288,11 @@ function applyCarves(m, carves, w0, d0, depth = CARVE_DEPTH) {
   for (const c of carves ?? []) {
     if (m.isEmpty()) break;
     const area = new M.CrossSection(c.polys, 'NonZero').scale([w0, d0]).extrude(40).translate([0, 0, -20]);
+    if (c.through) {
+      // 「あな」: 底までつきぬける
+      m = M.Manifold.difference(m, area);
+      continue;
+    }
     const surface = M.Manifold.difference(m, m.translate([0, 0, -depth]));
     m = M.Manifold.difference(m, M.Manifold.intersection(surface, area));
   }
@@ -347,24 +353,21 @@ function collectPlaced(item, pick) {
 /** ストラップホールの真ん中の穴 (2D) */
 function punchOf(item) {
   const def = item.type === 'shape' ? SHAPES.find((s) => s.id === item.shape) : null;
-  if (!def?.punch || item.hole) return [];
+  if (!def?.punch) return [];
   return [M.CrossSection.circle(def.punch / 2, 48).scale([item.w, item.d]).rotate(item.rot).translate([item.x, item.y])];
 }
 
 /**
  * 複数の部品を1つにする。
- *  ソリッド … 和 (「ほる」の記録によるくぼみも反映済み)
- *  あな     … 差 (同じ階層の図形だけ)
+ *  図形 … 和 (「ほる」「あな」の記録によるくぼみ・穴も反映済み)
  *  ストラップホールの穴 … 重なった図形もつきぬける
  */
 export function combine(items) {
-  const solids = items.filter((i) => !i.hole).map(placedManifold);
-  const holes = items.filter((i) => i.hole).map(placedManifold);
+  const solids = items.map(placedManifold);
   const punches = items.flatMap((i) => collectPlaced(i, punchOf));
-  if (punches.length) holes.push(M.CrossSection.union(punches).extrude(40).translate([0, 0, -20]));
   let result = solids.length ? M.Manifold.union(solids) : new M.Manifold();
-  if (holes.length && solids.length) {
-    result = M.Manifold.difference(result, M.Manifold.union(holes));
+  if (punches.length && solids.length) {
+    result = M.Manifold.difference(result, M.CrossSection.union(punches).extrude(40).translate([0, 0, -20]));
   }
   return result;
 }
@@ -381,9 +384,9 @@ function groupLocal(group) {
   return groupCache.get(key);
 }
 
-/** 部品の平面の形 (グループは中のソリッドの形) を親の座標系で */
+/** 部品の平面の形 (グループは中の図形の形) を親の座標系で */
 function footprintCS(item) {
-  const parts = collectPlaced(item, (c) => (c.hole ? [] : [placedCS(c)]));
+  const parts = collectPlaced(item, (c) => [placedCS(c)]);
   return parts.length ? M.CrossSection.union(parts) : null;
 }
 
@@ -395,7 +398,7 @@ function footprintCS(item) {
  */
 export function computeCarve(carver, items) {
   const area = placedCS(carver);
-  const others = items.filter((i) => i !== carver && !i.hole);
+  const others = items.filter((i) => i !== carver);
   const result = [];
   for (const S of others) {
     const fpS = footprintCS(S);
@@ -417,6 +420,42 @@ export function computeCarve(carver, items) {
   return result;
 }
 
+/**
+ * 「あな」の計算: cutter の形で、重なっている図形すべてに 底までつきぬける穴の記録を作る。
+ * ほる と違い、下に隠れている図形にもあける
+ * @returns [{ id, polys, through: true }]
+ */
+export function computeHole(cutter, items) {
+  const area = placedCS(cutter);
+  const result = [];
+  for (const S of items) {
+    if (S === cutter) continue;
+    const fpS = footprintCS(S);
+    if (!fpS) continue;
+    // ふちに ごく薄い残りができないよう、外形より 1mm 外側までの範囲で記録する
+    const fp = M.CrossSection.intersection(area, fpS.offset(1, 'Round', 2, 24));
+    if (fp.isEmpty() || M.CrossSection.intersection(fp, fpS).area() < 0.01) continue;
+    const unit = fp.translate([-S.x, -S.y]).rotate(-S.rot).scale([1 / S.w, 1 / S.d]);
+    const polys = unit.toPolygons().map((poly) => poly.map(([x, y]) => [Math.round(x * 1e5) / 1e5, Math.round(y * 1e5) / 1e5]));
+    result.push({ id: S.id, polys, through: true });
+  }
+  return result;
+}
+
+/**
+ * 「もる」の計算などに使う: 上から見て item と重なっている図形 (穴は数えない)。
+ * 辺がふれているだけ (重なりの面積がない) は数えない
+ */
+export function overlappingItems(item, items) {
+  const fp = footprintCS(item);
+  if (!fp) return [];
+  return items.filter((o) => {
+    if (o === item) return false;
+    const fo = footprintCS(o);
+    return fo && M.CrossSection.intersection(fp, fo).area() > 0.01;
+  });
+}
+
 /** グループの中身の高さ (グループ自身の高さ方向の拡大 sz をかける前) */
 export function groupHeight(group) {
   const m = groupLocal(group);
@@ -433,9 +472,8 @@ export function itemThickness(item) {
 /** 部品の中で一番うすいソリッド部分の厚さ (拡大後) */
 export function thinnestSolid(item) {
   if (item.type !== 'group') return item.h;
-  const solids = item.children.filter((c) => !c.hole);
-  if (!solids.length) return itemThickness(item);
-  return Math.min(...solids.map(thinnestSolid)) * (item.sz ?? 1);
+  if (!item.children.length) return itemThickness(item);
+  return Math.min(...item.children.map(thinnestSolid)) * (item.sz ?? 1);
 }
 
 /** 立体 → 三角形データ */

@@ -5,8 +5,8 @@ import { getPalette, getPlateColor } from './colors.js';
 import { initGeometry, shapeSvgPath } from './geometry.js';
 import {
   state, onChange, emit, checkpoint, undo, redo, canUndo, canRedo, selectedItems,
-  addShape, addTemplate, addText, setText, removeSelected, duplicateSelected, toggleHole,
-  setColor, groupSelected, newDocument, loadDocument, setThickness, carveSelected, minSizeFor, isThicknessLocked, isSizeLocked, groupableSelection, fixedColorOf,
+  addShape, addTemplate, addText, setText, removeSelected, duplicateSelected,
+  setColor, groupSelected, newDocument, loadDocument, setThickness, carveSelected, carveStatus, raiseSelected, raiseStatus, holeSelected, holeStatus, minSizeFor, isThicknessLocked, isSizeLocked, groupableSelection, fixedColorOf,
 } from './state.js';
 import { createViewer, normAngle } from './viewer.js';
 import { saveProject, readProject } from './io.js';
@@ -67,11 +67,10 @@ async function start() {
   btn.copy = button('copy', 'コピー', duplicateSelected);
   btn.del = button('trash', 'けす', removeSelected, 'danger');
   btn.group = button('group', 'ひとつに まとめる (グループ)', groupSelected);
-  btn.hole = button('hole', 'あなに する / もどす', toggleHole);
   btn.snap = button('magnet', 'ぴったり (1mm)', () => { state.snap = !state.snap; emit('ui'); });
   btn.multi = button('multi', 'いくつも えらぶ', () => { state.multi = !state.multi; emit('ui'); });
   tb.append(btn.new, btn.open, btn.save, sep(), btn.undo, btn.redo, sep(),
-    btn.copy, btn.del, btn.group, btn.hole, sep(), btn.snap, btn.multi,
+    btn.copy, btn.del, btn.group, sep(), btn.snap, btn.multi,
     Object.assign(document.createElement('div'), { className: 'spacer' }), btn.print);
 
   // 「あたらしく」は確認をはさむ (ダイアログは使わず、2回押しで確定)
@@ -90,6 +89,38 @@ async function start() {
     button('zoomIn', 'ちかく', () => viewer.zoom(0.8)),
     button('zoomOut', 'とおく', () => viewer.zoom(1.25)),
   );
+
+  // ほる・もる・あな (左上の視点ボタンの下)。図形のボタンとまちがわれないよう、仕切り線ではなして丸いボタンにする。
+  // できる状態のときだけ こく 表示する。うすいときに押すと、できない理由を短く出す
+  const editBtn = (icon, label, title, run, okMsg) => {
+    const b = document.createElement('button');
+    b.className = 'edit-tool';
+    b.title = title;
+    b.innerHTML = ICONS[icon] + `<span>${label}</span>`;
+    b.addEventListener('click', () => {
+      const r = run();
+      if (r.ok) { if (okMsg) toast(okMsg); } else toast(r.reason);
+    });
+    return b;
+  };
+  const carveBtn = editBtn('carve', 'ほる', 'ほる (この かたちで、したの かたちを 1mm くぼませる)', carveSelected, 'ほったよ（もどすときは もとにもどす）');
+  const raiseBtn = editBtn('raise', 'もる', 'もる (したの かたちより 1mm あつく する)', raiseSelected, 'もったよ（したより 1mm あつく したよ）');
+  // あな: 選んだ形で、重なっている形すべてに 底までつきぬける穴をあける
+  const holeBtn = editBtn('holeThrough', 'あな', 'あな (この かたちで、したの かたちに つきぬける あなを あける)', holeSelected, 'あなを あけたよ（もどすときは もとにもどす）');
+  const toolSep = Object.assign(document.createElement('div'), { className: 'vsep' });
+  $('#viewtools').append(toolSep, carveBtn, raiseBtn, holeBtn);
+  function refreshEditTools() {
+    for (const [b, st] of [[carveBtn, carveStatus()], [raiseBtn, raiseStatus()], [holeBtn, holeStatus()]]) {
+      b.classList.toggle('ready', st.ok);
+      b.setAttribute('aria-disabled', String(!st.ok));
+    }
+  }
+  // ドラッグ中は重なりの計算が続かないよう、間引いて確かめる
+  let editTimer = null;
+  const refreshEditToolsSoon = () => {
+    if (editTimer) return;
+    editTimer = setTimeout(() => { editTimer = null; refreshEditTools(); }, 120);
+  };
 
   // 先生用: 保存先の設定 (右下の隅。長押しで開く)
   // 色の設定を変えたら、置いてある図形と色のボタンを新しい色で表示しなおす
@@ -224,25 +255,8 @@ async function start() {
       b.addEventListener('click', () => setColor(idx));
       colors.append(b);
     });
-    const hb = document.createElement('button');
-    hb.className = 'swatch hole';
-    hb.title = 'あな';
-    hb.dataset.idx = 'hole';
-    hb.addEventListener('click', toggleHole);
-    // ほる: 下にある作品の表面を 1mm くぼませる
-    const cb = document.createElement('button');
-    cb.className = 'swatch carve';
-    cb.title = 'ほる (この形で 下を 1mm くぼませる)';
-    cb.dataset.idx = 'carve';
-    cb.innerHTML = ICONS.carve;
-    cb.addEventListener('click', () => {
-      const r = carveSelected();
-      if (r === 'ok') toast('ほったよ（もどすときは もとにもどす）');
-      else if (r === 'empty') toast('したに ほる ものが ないよ');
-      else toast('グループは ほれないよ');
-    });
-    colors.append(hb, cb);
-    props.append(colors);
+    // あな は左の ほる・もる の下に移した (No.18)
+    if (colors.children.length) props.append(colors);
 
     if (sel.length === 1) {
       const it = sel[0];
@@ -296,11 +310,7 @@ async function start() {
     const sel = selectedItems();
     // 色の選択表示
     props.querySelectorAll('.swatch').forEach((b) => {
-      const on = b.dataset.idx === 'hole'
-        ? sel.length && sel.every((i) => i.hole)
-        : b.dataset.idx === 'carve'
-          ? false
-          : sel.length && sel.every((i) => !i.hole && i.color === +b.dataset.idx);
+      const on = sel.length && sel.every((i) => i.color === +b.dataset.idx);
       b.classList.toggle('on', !!on);
     });
     if (sel.length !== 1) return;
@@ -319,7 +329,6 @@ async function start() {
     btn.redo.disabled = !canRedo();
     btn.copy.disabled = n === 0;
     btn.del.disabled = n === 0;
-    btn.hole.disabled = n === 0;
     btn.group.disabled = groupableSelection().length < 2;
     btn.snap.classList.toggle('on', state.snap);
     btn.multi.classList.toggle('on', state.multi);
@@ -337,9 +346,11 @@ async function start() {
       viewer.sync();
       buildProps();
       refreshToolbar();
+      refreshEditTools();
     } else if (kind === 'transform') {
       refreshValues();
       refreshWarning();
+      refreshEditToolsSoon();
     } else if (kind === 'warning') {
       refreshWarning();
     } else if (kind === 'ui') {

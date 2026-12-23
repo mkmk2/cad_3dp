@@ -3,7 +3,7 @@
 // ============================================================
 import { SHAPES, TEMPLATES, PALETTE_SIZE, TEXT_DEFAULT, MIN_THICKNESS, MAX_THICKNESS, MIN_SIZE } from './config.js';
 import { getPlateColor } from './colors.js';
-import { textNaturalSize, combine, groupHeight, itemThickness, thinnestSolid, computeCarve } from './geometry.js';
+import { textNaturalSize, combine, groupHeight, itemThickness, thinnestSolid, computeCarve, computeHole, overlappingItems } from './geometry.js';
 
 let nextId = 1;
 const newId = () => 'i' + nextId++ + '_' + Math.random().toString(36).slice(2, 6);
@@ -69,7 +69,7 @@ export function addShape(shapeId, size) {
   const [w, d, h] = size ?? def.size;
   const [x, y] = size ? [0, 0] : placeOffset();
   checkpoint();
-  const item = { id: newId(), type: 'shape', shape: shapeId, x, y, rot: 0, w, d, h, hole: false, color: colorCursor++ % PALETTE_SIZE };
+  const item = { id: newId(), type: 'shape', shape: shapeId, x, y, rot: 0, w, d, h, color: colorCursor++ % PALETTE_SIZE };
   state.items.push(item);
   state.selected = [item.id];
   emit();
@@ -86,7 +86,7 @@ export function addText(text = TEXT_DEFAULT) {
   const [w, d] = textNaturalSize(text);
   const [x, y] = placeOffset();
   checkpoint();
-  const item = { id: newId(), type: 'text', text, x, y, rot: 0, w, d, h: 3, hole: false, color: colorCursor++ % PALETTE_SIZE };
+  const item = { id: newId(), type: 'text', text, x, y, rot: 0, w, d, h: 3, color: colorCursor++ % PALETTE_SIZE };
   state.items.push(item);
   state.selected = [item.id];
   emit();
@@ -132,42 +132,115 @@ export function duplicateSelected() {
   emit();
 }
 
-export function toggleHole() {
+// ---------- ほる・もる・あな ----------
+// どれも「図形を1つだけ選んでいて、プレート上のほかの図形と重なっている」ときにできる。
+// できないときは、その理由 (子ども向けの短いことば) を返す。
+
+/** ほる・もる の両方に共通の確認。できなければ理由、できれば null */
+function editCommonReason(sel) {
+  if (!sel.length) return 'かたちを えらんでね';
+  if (sel.length > 1) return 'ひとつだけ えらんでね';
+  return null;
+}
+
+/**
+ * 「ほる」ができるか。{ ok: true, targets } または { ok: false, reason }
+ * targets: くぼませる図形と、その形 (computeCarve の結果)
+ */
+export function carveStatus() {
   const sel = selectedItems();
-  if (!sel.length) return;
-  checkpoint();
-  const makeHole = !sel.every((i) => i.hole);
-  sel.forEach((i) => {
-    i.hole = makeHole;
-    // 穴はつきぬけるように、最大の厚さにしておく
-    if (makeHole && i.type !== 'group' && !isThicknessLocked(i)) i.h = MAX_THICKNESS;
-  });
-  emit();
+  const r = editCommonReason(sel);
+  if (r) return { ok: false, reason: r };
+  const c = sel[0];
+  if (c.type === 'group') return { ok: false, reason: 'グループは ほれないよ' };
+  const targets = computeCarve(c, state.items);
+  if (!targets.length) return { ok: false, reason: 'したに かさなっている かたちが ないよ' };
+  return { ok: true, targets };
 }
 
 /**
  * 「ほる」: 選んだ図形の形で、下にある作品の表面を 1mm くぼませる。
  * 選んだ図形そのものは消え、くぼみだけが残る (やめたいときは「もとにもどす」)。
- * @returns 'ok' | 'none' (ほれる図形を選んでいない) | 'empty' (下に図形がない)
+ * @returns carveStatus() と同じ形
  */
 export function carveSelected() {
-  const carvers = selectedItems().filter((i) => i.type !== 'group');
-  if (!carvers.length) return 'none';
-  const rest = state.items.filter((i) => !carvers.includes(i));
-  const plans = carvers.map((c) => ({ c, targets: computeCarve(c, [c, ...rest]) })).filter((p) => p.targets.length);
-  if (!plans.length) return 'empty';
+  const st = carveStatus();
+  if (st.ok) bakeCut(st.targets);
+  return st;
+}
+
+/** ほる・あな の結果を、相手の図形に記録し、選んでいた図形を消す */
+function bakeCut(targets) {
+  const c = selectedItems()[0];
   checkpoint();
-  for (const { targets } of plans) {
-    for (const t of targets) {
-      const S = getItem(t.id);
-      S.carves = [...(S.carves ?? []), { polys: t.polys }];
-    }
+  for (const t of targets) {
+    const S = getItem(t.id);
+    const rec = { polys: t.polys };
+    if (t.through) rec.through = true;
+    S.carves = [...(S.carves ?? []), rec];
   }
-  const used = new Set(plans.map((p) => p.c));
-  state.items = state.items.filter((i) => !used.has(i));
+  state.items = state.items.filter((i) => i !== c);
   state.selected = [];
   emit();
-  return 'ok';
+}
+
+/**
+ * 「あな」ができるか。{ ok: true, targets } または { ok: false, reason }
+ * targets: 穴をあける図形と、その形 (computeHole の結果)
+ */
+export function holeStatus() {
+  const sel = selectedItems();
+  const r = editCommonReason(sel);
+  if (r) return { ok: false, reason: r };
+  const c = sel[0];
+  if (c.type === 'group') return { ok: false, reason: 'グループでは あなを あけられないよ' };
+  const targets = computeHole(c, state.items);
+  if (!targets.length) return { ok: false, reason: 'したに かさなっている かたちが ないよ' };
+  return { ok: true, targets };
+}
+
+/**
+ * 「あな」: 選んだ図形の形で、重なっている図形すべてに 底までつきぬける穴をあける。
+ * 選んだ図形そのものは消える (やめたいときは「もとにもどす」)
+ */
+export function holeSelected() {
+  const st = holeStatus();
+  if (st.ok) bakeCut(st.targets);
+  return st;
+}
+
+/**
+ * 「もる」ができるか。{ ok: true, target } または { ok: false, reason }
+ * target: もったあとの厚さ = 重なっている図形の いちばん厚い部分 ＋1mm
+ */
+export function raiseStatus() {
+  const sel = selectedItems();
+  const r = editCommonReason(sel);
+  if (r) return { ok: false, reason: r };
+  const it = sel[0];
+  if (isThicknessLocked(it)) return { ok: false, reason: 'この かたちは あつさを かえられないよ' };
+  const under = overlappingItems(it, state.items);
+  if (!under.length) return { ok: false, reason: 'したに かさなっている かたちが ないよ' };
+  const target = Math.round(Math.max(...under.map(itemThickness))) + 1;
+  if (target > MAX_THICKNESS) return { ok: false, reason: 'これより あつく できないよ' };
+  const [min] = thicknessRange(it);
+  if (target < min) return { ok: false, reason: 'これより うすく できないよ' };
+  // すでに 下より 1mm 以上 厚いときは、もる必要がない (うすくは しない)
+  if (Math.round(itemThickness(it)) >= target) return { ok: false, reason: 'もう もってあるよ' };
+  return { ok: true, target };
+}
+
+/**
+ * 「もる」: 選んだ図形の厚さを、重なっている図形より 1mm 厚くする (図形はそのまま残る)
+ * @returns raiseStatus() と同じ形
+ */
+export function raiseSelected() {
+  const st = raiseStatus();
+  if (!st.ok) return st;
+  checkpoint();
+  setThickness(selectedItems()[0], st.target);
+  emit();
+  return st;
 }
 
 export function setColor(idx) {
@@ -175,7 +248,7 @@ export function setColor(idx) {
   const sel = selectedItems().filter((i) => !fixedColorOf(i));
   if (!sel.length) return;
   checkpoint();
-  sel.forEach((i) => { i.color = idx; i.hole = false; });
+  sel.forEach((i) => { i.color = idx; });
   emit();
 }
 
@@ -207,9 +280,9 @@ export function groupSelected() {
   const cy = (b.min[1] + b.max[1]) / 2;
   checkpoint();
   const children = sel.map((i) => ({ ...JSON.parse(JSON.stringify(i)), x: i.x - cx, y: i.y - cy }));
-  const firstSolid = sel.find((i) => !i.hole) ?? sel[0];
+  const first = sel[0];
   const w0 = b.max[0] - b.min[0], d0 = b.max[1] - b.min[1];
-  const group = { id: newId(), type: 'group', children, x: cx, y: cy, rot: 0, w: w0, d: d0, w0, d0, sz: 1, hole: false, color: firstSolid.color };
+  const group = { id: newId(), type: 'group', children, x: cx, y: cy, rot: 0, w: w0, d: d0, w0, d0, sz: 1, color: first.color };
   // 元の並び順で、最初の要素の位置に入れる
   const firstIdx = state.items.findIndex((i) => sel.includes(i));
   state.items = state.items.filter((i) => !sel.includes(i));

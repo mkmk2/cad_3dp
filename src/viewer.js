@@ -110,22 +110,12 @@ export function createViewer(container) {
     const out = isOutside(entry);
     entry.outside = out;
     const m = entry.mesh.material;
-    if (it.hole) {
-      m.color.set('#8d99a6');
-      m.transparent = true;
-      m.opacity = 0.45;
-      m.depthWrite = false;
-    } else {
-      // 色が決まっている図形 (ストラップホール・どだい) はその色、ほかは 選べる色 (設定画面で決めた4色)
-      const pal = getPalette();
-      m.color.set(fixedColorOf(it) ?? pal[(it.color ?? 0) % pal.length].hex);
-      m.transparent = false;
-      m.opacity = 1;
-      m.depthWrite = true;
-    }
+    // 色が決まっている図形 (ストラップホール・どだい) はその色、ほかは 選べる色 (設定画面で決めた4色)
+    const pal = getPalette();
+    m.color.set(fixedColorOf(it) ?? pal[(it.color ?? 0) % pal.length].hex);
     m.emissive.set(out ? '#b00000' : sel ? '#333333' : '#000000');
     m.needsUpdate = true;
-    entry.mesh.renderOrder = it.hole ? 2 : 1;
+    entry.mesh.renderOrder = 1;
   }
 
   function sync() {

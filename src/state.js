@@ -93,6 +93,22 @@ export function addText(text = TEXT_DEFAULT) {
   return item;
 }
 
+/**
+ * 手書きの図形を置く。drawing: buildDrawing() の結果
+ * 描く場所 (50mm 角) での大きさのまま、プレートの真ん中に置く
+ */
+export function addDrawing(drawing) {
+  checkpoint();
+  const item = {
+    id: newId(), type: 'draw', polys: drawing.polys, dkey: 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    x: 0, y: 0, rot: 0, w: drawing.w, d: drawing.d, h: 2, color: colorCursor++ % PALETTE_SIZE,
+  };
+  state.items.push(item);
+  state.selected = [item.id];
+  emit();
+  return item;
+}
+
 /** 文字の内容を変えたときは、文字の高さを保ったまま幅を合わせ直す */
 export function setText(item, text) {
   const [w0, d0] = textNaturalSize(item.text);

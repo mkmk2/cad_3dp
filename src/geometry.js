@@ -236,6 +236,82 @@ function flatten(commands, seg = 6) {
   return polys.filter((p) => p.length >= 3);
 }
 
+// ---------- 手書き ----------
+// 手書きモードで描いた線 (strokes) を、完了のときに1つの平面の形にする。
+// strokes: [{ tool: 'pen' | 'erase', width (mm), pts: [[x, y] (mm), ...] } | { tool: 'clear' }]
+
+/** 点を間引く (Ramer-Douglas-Peucker)。ふるえや細かすぎる点を減らす */
+function simplifyPts(pts, tol) {
+  if (pts.length < 3) return pts.slice();
+  const keep = new Uint8Array(pts.length);
+  keep[0] = keep[pts.length - 1] = 1;
+  const stack = [[0, pts.length - 1]];
+  while (stack.length) {
+    const [a, b] = stack.pop();
+    const [ax, ay] = pts[a], [bx, by] = pts[b];
+    const dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy) || 1e-9;
+    let far = -1, fd = tol;
+    for (let i = a + 1; i < b; i++) {
+      const d = Math.abs((pts[i][0] - ax) * dy - (pts[i][1] - ay) * dx) / len;
+      if (d > fd) { fd = d; far = i; }
+    }
+    if (far >= 0) { keep[far] = 1; stack.push([a, far], [far, b]); }
+  }
+  return pts.filter((_, i) => keep[i]);
+}
+
+/** 太さ width の線 (はしは丸い) の形 */
+function strokeCS(pts, width) {
+  const r = width / 2;
+  const p = simplifyPts(pts, 0.25);
+  const parts = p.map(([x, y]) => M.CrossSection.circle(r, 24).translate([x, y]));
+  for (let i = 0; i + 1 < p.length; i++) {
+    const [x1, y1] = p[i], [x2, y2] = p[i + 1];
+    const len = Math.hypot(x2 - x1, y2 - y1);
+    if (len < 1e-6) continue;
+    const nx = -(y2 - y1) / len * r, ny = (x2 - x1) / len * r;
+    parts.push(new M.CrossSection([[[x1 + nx, y1 + ny], [x1 - nx, y1 - ny], [x2 - nx, y2 - ny], [x2 + nx, y2 + ny]]], 'NonZero'));
+  }
+  return M.CrossSection.union(parts);
+}
+
+/**
+ * 描いた線から、手書きの図形の形を作る。何も残らなければ null
+ * @returns { polys (中心原点の mm), w, d, cx, cy (描く場所での中心) }
+ */
+export function buildDrawing(strokes) {
+  let cs = null; // まだ何も描いていない
+  for (const s of strokes) {
+    if (s.tool === 'clear') { cs = null; continue; }
+    if (!s.pts?.length) continue;
+    if (s.tool === 'pen') {
+      const f = strokeCS(s.pts, s.width);
+      cs = cs ? M.CrossSection.union(cs, f) : f;
+    } else if (s.tool === 'erase' && cs) {
+      cs = M.CrossSection.difference(cs, strokeCS(s.pts, s.width));
+    }
+  }
+  if (!cs) return null;
+  cs = cs.simplify(0.02);
+  if (cs.isEmpty() || cs.area() < 0.5) return null;
+  const b = cs.bounds();
+  const cx = (b.min[0] + b.max[0]) / 2, cy = (b.min[1] + b.max[1]) / 2;
+  const polys = cs.translate([-cx, -cy]).toPolygons()
+    .map((poly) => poly.map(([x, y]) => [Math.round(x * 100) / 100, Math.round(y * 100) / 100]));
+  return { polys, w: b.max[0] - b.min[0], d: b.max[1] - b.min[1], cx, cy };
+}
+
+/** 手書きの図形の断面 (描いたときの大きさ、中心原点) */
+function drawCS(item) {
+  const key = 'draw:' + (item.dkey ?? JSON.stringify(item.polys));
+  if (!csCache.has(key)) {
+    const cs = new M.CrossSection(item.polys, 'Positive');
+    const b = cs.bounds();
+    csCache.set(key, { cs, w0: Math.max(b.max[0] - b.min[0], 0.01), d0: Math.max(b.max[1] - b.min[1], 0.01) });
+  }
+  return csCache.get(key);
+}
+
 /** 文字の断面 (自然な大きさ、中心原点) */
 export function textCS(text) {
   const key = 'text:' + text;
@@ -264,6 +340,7 @@ export function textNaturalSize(text) {
 
 function baseCS(item) {
   if (item.type === 'text') return textCS(item.text);
+  if (item.type === 'draw') return drawCS(item);
   if (isSizeDependent(item)) return roundedShapeCS(item);
   return shapeCS(item.shape);
 }

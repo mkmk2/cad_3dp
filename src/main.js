@@ -5,7 +5,7 @@ import { getPalette, getPlateColor } from './colors.js';
 import { initGeometry, shapeSvgPath } from './geometry.js';
 import {
   state, onChange, emit, checkpoint, undo, redo, canUndo, canRedo, selectedItems,
-  addShape, addTemplate, addText, setText, removeSelected, duplicateSelected,
+  addShape, addTemplate, addText, addDrawing, setText, removeSelected, duplicateSelected,
   setColor, groupSelected, newDocument, loadDocument, setThickness, carveSelected, carveStatus, raiseSelected, raiseStatus, holeSelected, holeStatus, minSizeFor, isThicknessLocked, isSizeLocked, groupableSelection, fixedColorOf,
 } from './state.js';
 import { createViewer, normAngle } from './viewer.js';
@@ -13,6 +13,7 @@ import { saveProject, readProject } from './io.js';
 import { itemThickness } from './geometry.js';
 import { openPrintDialog, openSettingsDialog, longPressButton } from './dialogs.js';
 import { ICONS } from './icons.js';
+import { openDrawing } from './drawing.js';
 
 registerSW({ immediate: true });
 
@@ -164,7 +165,17 @@ async function start() {
     addText();
     setTimeout(() => { const i = $('#props .text input'); i?.focus(); i?.select(); }, 30);
   });
-  shapeGrid.append(textBtn);
+  // てがき: 手書きモードを開き、かんせい で描いた図形を置く
+  const drawBtn = document.createElement('button');
+  drawBtn.className = 'shape draw';
+  drawBtn.title = 'てがき';
+  drawBtn.setAttribute('aria-label', 'てがき');
+  drawBtn.innerHTML = ICONS.pen;
+  drawBtn.addEventListener('click', () => openDrawing({
+    toast,
+    onDone: (drawing) => { addDrawing(drawing); toast('てがきの かたちを おいたよ'); },
+  }));
+  shapeGrid.append(textBtn, drawBtn);
   // ストラップホールの段の見出しは、絵ではなく文字で示す
   const strapTitle = document.createElement('div');
   strapTitle.className = 'shape-title text';
@@ -362,7 +373,7 @@ async function start() {
   window.addEventListener('keydown', (e) => {
     const tag = e.target.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;
-    if (document.querySelector('.modal-back')) return; // ダイアログ表示中は操作しない
+    if (document.querySelector('.modal-back, .draw-back')) return; // ダイアログ・手書きモードの間は操作しない
     const ctrl = e.ctrlKey || e.metaKey;
     if (ctrl && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); }
     else if (ctrl && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); }

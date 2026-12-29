@@ -77,7 +77,7 @@ export function createViewer(container) {
     // 角を丸める図形は、丸みの大きさをそろえるため 大きさが変わったら作り直す
     const size = isSizeDependent(it) ? `:${Math.round(it.w * 100) / 100}:${Math.round(it.d * 100) / 100}` : '';
     const carves = it.carves?.length ? ':' + JSON.stringify(it.carves) : '';
-    return `${it.type}:${it.shape ?? ''}:${it.text ?? ''}:${it.h}${size}${carves}`;
+    return `${it.type}:${it.shape ?? ''}:${it.text ?? ''}:${it.dkey ?? ''}:${it.h}${size}${carves}`;
   }
 
   function buildGeometry(it) {

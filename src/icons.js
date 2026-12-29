@@ -4,7 +4,8 @@ const s = (body) => `<svg viewBox="0 0 24 24" width="28" height="28" fill="none"
 export const ICONS = {
   new: s('<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="M12 12v6M9 15h6"/>'),
   open: s('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 16v-6M9 13l3-3 3 3"/>'),
-  save: s('<path d="M5 3h11l3 3v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M7 3v5h8V3"/><rect x="7" y="13" width="10" height="6" rx="1"/>'),
+  // ほぞん: 下向きの矢印が受け皿に入る (ダウンロード)
+  save: s('<path d="M12 3v11"/><path d="M7.5 9.5L12 14l4.5-4.5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>'),
   print: s('<path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/><path d="M12 16v3M10.5 17.5 12 19l1.5-1.5"/>'),
   undo: s('<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>'),
   redo: s('<path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/>'),
@@ -32,6 +33,11 @@ export const ICONS = {
   carve: s('<path d="M3 7h6v6h6V7h6v12H3z" fill="currentColor" stroke-width="1.5"/>'),
   holeThrough: s('<path d="M3 7h7v12H3zM14 7h7v12h-7z" fill="currentColor" stroke-width="1.5"/>'),
   raise: s('<path d="M9 5h6v6h6v8H3v-8h6z" fill="currentColor" stroke-width="1.5"/>'),
+  // てがき (図形パネル): ペンの先から くにゃくにゃの線
+  pen: s('<g transform="translate(5 -2) scale(0.8)"><path d="M4 20l4.5-1L19 8.5 15.5 5 5 15.5z"/><path d="M13.5 7l3.5 3.5"/></g><path d="M8 14.4c-2 1.6-4 3-3.2 4.6s3.2-1.4 4.6.2 2.6 1.6 4.2-.2 2.8-1.8 4 0 2 1.2 3.4-.2"/>'),
+  // ペン (手書きモードの道具)
+  penTool: s('<path d="M4 20l4.5-1L19 8.5 15.5 5 5 15.5z"/><path d="M13.5 7l3.5 3.5"/>'),
+  eraser: s('<path d="M8 20h12"/><path d="M3.5 14.5l9-9 7 7-7.5 7.5H8.5z"/><path d="M8 10l7 7"/>'),
   minus: s('<path d="M5 12h14"/>'),
   plus: s('<path d="M12 5v14M5 12h14"/>'),
 };
